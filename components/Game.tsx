@@ -201,11 +201,22 @@ function Login() {
   const [mode, setMode] = useState<"entrar" | "criar">("criar");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [password2, setPassword2] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  function switchTo(m: "entrar" | "criar") {
+    setMode(m);
+    setMsg(null);
+    setPassword2("");
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (mode === "criar" && password !== password2) {
+      setMsg("As duas senhas não são iguais.");
+      return;
+    }
     setBusy(true);
     setMsg(null);
     const sb = supabase();
@@ -218,12 +229,12 @@ function Login() {
       const m = res.error.message;
       setMsg(
         m.includes("Invalid login") ? "Email ou senha incorretos." :
-        m.includes("already registered") ? "Esse email já tem conta. Toque em Entrar." :
+        m.includes("already registered") ? "Esse email já tem conta. Use a aba Entrar." :
         m.includes("Password should") ? "A senha precisa ter pelo menos 6 caracteres." :
         m,
       );
     } else if (mode === "criar" && !res.data.session) {
-      setMsg("Conta criada! Confirme pelo link que enviamos ao seu email e depois toque em Entrar.");
+      setMsg("Conta criada! Confirme pelo link que enviamos ao seu email e depois use a aba Entrar.");
       setMode("entrar");
     }
   }
@@ -235,6 +246,14 @@ function Login() {
           <div className="caps" style={{ color: "var(--vale)" }}>as crônicas de Cordhan</div>
           <div className="display" style={{ fontSize: 72, color: "var(--cream)" }}>Talvera</div>
           <p className="muted">Escolha sua vocação, explore a Floresta Sussurrante e forje sua lenda.</p>
+        </div>
+        <div className="tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={mode === "entrar"} className={mode === "entrar" ? "on" : ""} onClick={() => switchTo("entrar")}>
+            Entrar
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "criar"} className={mode === "criar" ? "on" : ""} onClick={() => switchTo("criar")}>
+            Criar conta
+          </button>
         </div>
         <div className="field">
           <label className="caps">Email</label>
@@ -252,11 +271,22 @@ function Login() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </div>
+        {mode === "criar" && (
+          <div className="field">
+            <label className="caps">Confirmar senha</label>
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={6}
+              value={password2}
+              onChange={(e) => setPassword2(e.target.value)}
+            />
+          </div>
+        )}
         {msg && <div className="card small" style={{ color: "var(--cream)" }}>{msg}</div>}
-        <button className="btn" disabled={busy}>{mode === "criar" ? "Começar a jornada" : "Entrar"}</button>
-        <button type="button" className="btn ghost small" onClick={() => setMode(mode === "criar" ? "entrar" : "criar")}>
-          {mode === "criar" ? "Já tenho conta · Entrar" : "Não tenho conta · Criar"}
-        </button>
+        <button className="btn" disabled={busy}>{busy ? "Aguarde…" : mode === "criar" ? "Criar conta e começar" : "Entrar"}</button>
       </form>
     </div>
   );
