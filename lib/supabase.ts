@@ -1,8 +1,15 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { GameState } from "./game";
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+// Endereço e chave pública do projeto "talvera" no Supabase. São feitos para
+// ficar no navegador (a segurança vem das regras do banco), então ficam aqui
+// como padrão. As variáveis de ambiente, se existirem, têm prioridade.
+const DEFAULT_URL = "https://dqcwdwxynrfhvbmtciad.supabase.co";
+const DEFAULT_ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRxY3dkd3h5bnJmaHZibXRjaWFkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0MTE4NDIsImV4cCI6MjExMTk4Nzg0Mn0.UbSGdEdUhDXWYBqnezsIaNQzkyCJPAzRHV5Hqv2fcGU";
+
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_URL;
+const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || DEFAULT_ANON_KEY;
 
 export const isConfigured = Boolean(url && key);
 
