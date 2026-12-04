@@ -231,6 +231,8 @@ function Login() {
         m.includes("Invalid login") ? "Email ou senha incorretos." :
         m.includes("already registered") ? "Esse email já tem conta. Use a aba Entrar." :
         m.includes("Password should") ? "A senha precisa ter pelo menos 6 caracteres." :
+        m.includes("Signups not allowed") ? "Os cadastros estão fechados no momento. Tente mais tarde." :
+        m.includes("Email not confirmed") ? "Confirme seu email pelo link que enviamos antes de entrar." :
         m,
       );
     } else if (mode === "criar" && !res.data.session) {
