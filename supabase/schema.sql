@@ -619,6 +619,10 @@ begin
     begin execute format('revoke all on function %s from anon', f.sig); exception when undefined_object then null; end;
     if left(f.proname, 1) <> '_' then
       execute format('grant execute on function %s to authenticated', f.sig);
+    else
+      -- O Supabase dá acesso automático às funções novas; os helpers internos
+      -- (ex.: _grant_item) não podem ser chamados pelo navegador, senão dá para trapacear.
+      execute format('revoke all on function %s from authenticated', f.sig);
     end if;
   end loop;
 end $$;
