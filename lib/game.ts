@@ -52,11 +52,14 @@ export interface Expedition {
   posture: Posture;
   started_at: string;
   ends_at: string;
+  auto?: boolean;
 }
 
 export interface ActionResult {
   action: ActionId;
   posture: Posture;
+  auto?: boolean;
+  rate?: number;
   won: boolean;
   monster: string | null;
   damage: number;
@@ -135,6 +138,9 @@ export const ACTIONS: {
   { id: "ervas", name: "Colher ervas", desc: "Ervas medicinais ×2–4", cost: 6, secs: 20, icon: "flask" },
   { id: "guardiao", name: "Guardião da Mata", desc: "Semi-boss · item garantido, chance de Raro+", cost: 25, secs: 90, icon: "skull", minLevel: 3 },
 ];
+
+/** Rendimento de cada modo de farm (XP, ouro, materiais e chance de drop). */
+export const FARM_RATE = { exposto: 1, oculto: 0.5, auto: 0.25 } as const;
 
 export const ENERGY_TICK = 300; // 1 ponto a cada 5 minutos
 export const HP_TICK = 30; // 1 ponto de vida a cada 30 segundos

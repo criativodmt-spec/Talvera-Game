@@ -132,3 +132,19 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   font-family: "Teko", sans-serif; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; transition: background .15s, color .15s;
 }
 .tabs button.on { background: var(--vale); color: #1b1f0c; }
+
+/* Som */
+.sound-btn.on { color: var(--vale); border-color: #4b5a28; }
+.sound-btn .off { position: relative; display: grid; color: var(--muted); }
+.sound-btn .off::after { content: ""; position: absolute; left: -3px; right: -3px; top: 50%; height: 2px; background: #ff8f86; transform: rotate(-40deg); border-radius: 2px; }
+.switch { width: 46px; height: 26px; border-radius: 99px; background: #2c2c2c; border: 1px solid var(--border); position: relative; padding: 0; flex-shrink: 0; transition: background .15s; }
+.switch span { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 99px; background: var(--muted); transition: transform .15s, background .15s; }
+.switch.on { background: #3d4524; border-color: var(--vale); }
+.switch.on span { transform: translateX(20px); background: var(--vale); }
+.range { width: 100%; accent-color: var(--vale); }
+
+/* Farm automático */
+.auto-card { border: 1px solid #4b5a28; background: linear-gradient(160deg, #23290f, #1b1d14 70%); }
+.auto-card.running { border-color: var(--vale); box-shadow: 0 0 0 1px var(--vale) inset; }
+.spin { animation: spin 2.4s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

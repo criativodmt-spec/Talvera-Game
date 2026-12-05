@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Coins, Heart, Zap } from "lucide-react";
 import type { GameState } from "@/lib/game";
+import { MusicToggle } from "./Sound";
 
 export type Live = { energy: { value: number; nextIn: number }; hp: { value: number; nextIn: number } };
 
@@ -24,6 +25,7 @@ export function TopBar({ name, back, state, live }: { name: string; back: () => 
         <div className="minibar"><Zap size={12} color="var(--energy)" /><Bar value={live.energy.value} max={100} color="var(--energy)" track="var(--energy-track)" />{live.energy.value}</div>
       </div>
       <div className="gold"><Coins size={18} color="var(--xp)" />{c.gold.toLocaleString("pt-BR")}</div>
+      <MusicToggle size={34} />
     </div>
   );
 }
