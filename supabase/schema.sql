@@ -250,8 +250,8 @@ begin
 end $$;
 
 -- Cria um item sorteado na mochila do jogador.
--- Só sorteia armaduras (servem para todas as classes) e armas da classe do jogador;
--- arma sempre vem com pelo menos 1 afixo da classe dela.
+-- Qualquer item pode cair para qualquer classe (arma de outra classe vai para a
+-- Feira e movimenta o comércio). Arma sempre vem com pelo menos 1 afixo da classe dela.
 create or replace function public._grant_item(p_owner uuid, p_rarity text)
 returns public.items language plpgsql volatile as $$
 declare
@@ -259,14 +259,12 @@ declare
                             'precisao','mobilidade','impeto','letalidade','furtividade','pericia_furto'];
   n int;
   lo int; hi int;
-  v_class text;
   v_template public.item_templates;
   v_affixes jsonb := '[]'::jsonb;
   v_first text;
   s text;
   it public.items;
 begin
-  select class into v_class from public.characters where id = p_owner;
   n := case p_rarity
          when 'basico' then 1 when 'intermediario' then 1 when 'raro' then 2
          when 'epico' then case when random() < 0.6 then 2 else 3 end
@@ -275,9 +273,7 @@ begin
          case p_rarity when 'basico' then 7 when 'intermediario' then 12 when 'raro' then 22 when 'epico' then 35 else 50 end
     into lo, hi;
 
-  select * into v_template from public.item_templates t
-   where t.class is null or t.class = v_class
-   order by random() limit 1;
+  select * into v_template from public.item_templates order by random() limit 1;
 
   if v_template.class is not null then
     v_first := (public._class_stats(v_template.class))[public._rand_int(1, 3)];
