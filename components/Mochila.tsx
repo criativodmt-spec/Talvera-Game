@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CLASSES, RARITY, SLOTS, STAT_LABEL, affixValue, type GameState, type Item, type Slot } from "@/lib/game";
+import { CLASSES, RARITY, SLOTS, STAT_LABEL, affixValue, favoredClass, type ClassId, type GameState, type Item, type Slot } from "@/lib/game";
 import { Icon } from "./Icon";
 import { TopBar, type Live } from "./TopBar";
 
@@ -74,16 +74,31 @@ export default function Mochila({
         <div className="display" style={{ fontSize: 28, letterSpacing: 4 }}>Na mochila</div>
         <span className="small" style={{ color: "var(--text-2)" }}>{bag.length} / 30</span>
       </div>
+      {bag.length > 0 && (
+        <div className="small row" style={{ color: "var(--text-2)", gap: 6, flexWrap: "wrap", marginTop: -6 }}>
+          O selinho no canto mostra a classe que o item favorece.
+          <span style={{ color: "var(--vale)", fontWeight: 700 }}>Verde = bom para {CLASSES[c.class].name}.</span>
+        </div>
+      )}
       {bag.length === 0 ? (
         <div className="card muted">Mochila vazia. Vá caçar na Floresta Sussurrante para encontrar equipamentos.</div>
       ) : (
         <div className="bag">
           {bag.map((it) => {
             const color = RARITY[it.rarity].color;
+            const fav = favoredClass(it);
+            const mine = fav === c.class;
+            const blocked = !!it.weapon_class && it.weapon_class !== c.class;
             return (
-              <button key={it.id} className="slot fade-in" style={{ borderColor: color, color, background: `${color}14` }} onClick={() => setOpen(it)}>
+              <button
+                key={it.id}
+                className={`slot fade-in ${mine ? "mine" : ""} ${blocked ? "blocked" : ""}`}
+                style={{ borderColor: color, color, background: `${color}14` }}
+                onClick={() => setOpen(it)}
+              >
                 <Icon name={it.icon} size={22} color={color} />
                 <span className="lvl">{it.power}</span>
+                {fav && <ClassBadge cls={fav} mine={mine} />}
               </button>
             );
           })}
@@ -110,6 +125,21 @@ export default function Mochila({
   );
 }
 
+const CLASS_COLOR: Record<ClassId, string> = {
+  cavaleiro: "#e0a15a",
+  mago: "#b9a8ff",
+  arqueiro: "#7fd48a",
+  assassino: "#ff8f86",
+};
+
+function ClassBadge({ cls, mine }: { cls: ClassId; mine: boolean }) {
+  return (
+    <span className="class-badge" style={{ background: mine ? "var(--vale)" : "#2a2a2a", color: mine ? "#1b1f0c" : CLASS_COLOR[cls] }} title={CLASSES[cls].name}>
+      <Icon name={CLASSES[cls].icon} size={10} />
+    </span>
+  );
+}
+
 function ItemDetail({
   item, state, busy, close, equip, unequip, sell,
 }: {
@@ -120,6 +150,8 @@ function ItemDetail({
   const r = RARITY[item.rarity];
   const slotLabel = SLOTS.find((s) => s.id === (item.slot_type === "arma" ? "arma1" : item.slot_type))!.label;
   const natives = item.affixes.filter((a) => CLASSES[c.class].stats.includes(a.stat)).length;
+  const fav = favoredClass(item);
+  const blocked = !!item.weapon_class && item.weapon_class !== c.class;
   const compare = item.equipped_slot
     ? null
     : state.items.find((i) => i.equipped_slot === (item.slot_type === "arma" ? "arma1" : item.slot_type));
@@ -139,7 +171,21 @@ function ItemDetail({
             <div className="display" style={{ fontSize: 30, color: "var(--honra)" }}>{item.power}</div>
           </div>
         </div>
-        {compare && (
+        {fav && (
+          <div className="row" style={{ gap: 8 }}>
+            <ClassBadge cls={fav} mine={fav === c.class} />
+            <span className="small" style={{ color: blocked ? "#ff8f86" : fav === c.class ? "var(--vale)" : "var(--text-2)" }}>
+              {item.weapon_class
+                ? blocked
+                  ? `Arma de ${CLASSES[item.weapon_class].name}: só ${CLASSES[item.weapon_class].name} pode equipar.`
+                  : `Arma de ${CLASSES[item.weapon_class].name}: feita para a sua classe.`
+                : fav === c.class
+                  ? `Favorece ${CLASSES[fav].name}: bom para você.`
+                  : `Favorece ${CLASSES[fav].name}. Serve para você, mas sem bônus nos afixos de outra classe.`}
+            </span>
+          </div>
+        )}
+        {compare && !blocked && (
           <div className="small" style={{ color: item.power >= compare.power ? "var(--vale)" : "#ff8f86" }}>
             {item.power >= compare.power ? "▲" : "▼"} {Math.abs(item.power - compare.power)} em relação ao equipado ({compare.name})
           </div>
@@ -166,6 +212,8 @@ function ItemDetail({
         </div>
         {item.equipped_slot ? (
           <button className="btn ghost" disabled={busy} onClick={unequip}>Desequipar</button>
+        ) : blocked ? (
+          <button className="btn ghost" disabled>Só {CLASSES[item.weapon_class!].name} equipa</button>
         ) : item.slot_type === "arma" ? (
           <div className="row">
             <button className="btn small" disabled={busy} onClick={() => equip("arma1")}>Equipar 1ª</button>

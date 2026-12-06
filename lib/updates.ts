@@ -11,6 +11,17 @@ export interface UpdateNote {
 
 export const UPDATES: UpdateNote[] = [
   {
+    version: "1.0.2",
+    date: "2026-12-05",
+    title: "Itens por classe e avisos do Vale",
+    items: [
+      "Armas agora têm classe: espada, machado e escudo são do Cavaleiro; cajado do Mago; arco do Arqueiro; adaga do Assassino.",
+      "Você só encontra armas da sua classe, e toda arma vem com pelo menos um atributo da classe dela.",
+      "Armaduras servem para todos. Na mochila, um selinho mostra a classe que cada item favorece, e os bons para você ficam com borda verde.",
+      "Balões de \"!\" nos prédios do Vale e na Feira mostram em que nível cada um libera: Alquimia 3, Ferreiro 5, Artesão 7, Feira 8, Taverna 10.",
+    ],
+  },
+  {
     version: "1.0.1",
     date: "2026-12-05",
     title: "Sino de notificações",

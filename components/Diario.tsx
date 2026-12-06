@@ -75,7 +75,7 @@ export function Diario({ log }: { log: Entry[] }) {
       <ul className="log">
         {newUpdates.slice(0, 1).map((u) => (
           <li key={u.version} className="log-update" onClick={openAll}>
-            <Sparkles size={13} /> <b>Atualização {u.version}:</b> {u.title}
+            <Sparkles size={13} /><b>Atualização {u.version}:</b> {u.title}
           </li>
         ))}
         {log.slice(0, 5).map((l, i) => (
