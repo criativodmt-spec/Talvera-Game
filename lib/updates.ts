@@ -11,6 +11,20 @@ export interface UpdateNote {
 
 export const UPDATES: UpdateNote[] = [
   {
+    version: "1.0.3",
+    date: "2026-12-06",
+    title: "PvP: emboscadas, Arena e Linhagem",
+    items: [
+      "O Vale Central é zona segura. Nos mapas de farm (como a Floresta Sussurrante) o PvP é aberto.",
+      "Quem farma Exposto pode ser emboscado por outros jogadores. O farm automático conta como Exposto. Quem farma Oculto fica imune.",
+      "Novo botão \"Caçar jogadores\" na Floresta: mostra quem está Exposto com até 3 níveis de diferença. Cada emboscada custa 8 de energia e você só pode atacar o mesmo jogador a cada 15 minutos.",
+      "A luta é por turnos, golpe a golpe, decidida pelo poder, atributos e classe. Quem vence a emboscada leva 30% do loot da rodada da vítima. Quem se defende fica protegido até o fim da rodada.",
+      "Vingança: se alguém te emboscar, você pode devolver em até 24 h sem gastar energia e com XP em dobro.",
+      "Taverna (nível 10): jure sua Linhagem. Infâmia leva 40% do loot nas emboscadas e ganha ouro extra por gank. Honra ganha ouro extra ao repelir emboscadas e ao se vingar.",
+      "Arena de X1 na Taverna (nível 10): desafie um herói pelo nome, valendo ouro ou só ranking. Na Arena ninguém sai ferido. Ranking com os 10 melhores.",
+    ],
+  },
+  {
     version: "1.0.2",
     date: "2026-12-05",
     title: "Itens por classe e avisos do Vale",

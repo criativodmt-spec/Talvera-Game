@@ -26,7 +26,15 @@ export interface Character {
   free_points: number;
   power: number;
   materials: { madeira: number; ervas: number; minerio: number };
+  lineage?: Lineage | null;
+  honor?: number;
+  infamy?: number;
+  pvp_wins?: number;
+  pvp_losses?: number;
+  arena_points?: number;
 }
+
+export type Lineage = "honra" | "infamia";
 
 export interface Affix {
   stat: string;
@@ -54,6 +62,10 @@ export interface Expedition {
   started_at: string;
   ends_at: string;
   auto?: boolean;
+  map?: string;
+  loot_cut?: number; // parte da rodada que um emboscador vai levar (0 = nada)
+  ganked_by?: string | null;
+  ganked_by_name?: string | null;
 }
 
 export interface ActionResult {
@@ -71,7 +83,103 @@ export interface ActionResult {
   new_items: string[];
   level_up: boolean;
   message: string;
+  stolen?: { by: string; cut: number; gold: number; qty: number; xp: number } | null;
 }
+
+/* ---------------- PvP (v1.0.3) ---------------- */
+
+export interface Fighter {
+  name: string;
+  class: ClassId;
+  level: number;
+  power: number;
+  hp_start: number;
+  hp_end: number;
+  hp_max: number;
+}
+
+export interface Fight {
+  id: number;
+  kind: "gank" | "arena";
+  winner: "a" | "b";
+  a: Fighter;
+  b: Fighter;
+  turns: { by: "a" | "b"; dmg: number; crit: boolean; a_hp: number; b_hp: number }[];
+  won: boolean;
+  me?: "a" | "b"; // na Arena quem aceita o desafio é o "b"
+  revenge?: boolean;
+  cut?: number;
+  xp?: number;
+  gold?: number;
+  energy?: number;
+  stake?: number;
+  level_up?: boolean;
+  lineage?: Lineage | null;
+}
+
+export interface PvpTarget {
+  id: string;
+  name: string;
+  class: ClassId;
+  level: number;
+  power: number;
+  lineage: Lineage | null;
+  action: ActionId;
+  auto: boolean;
+  ends_at: string;
+  revenge: boolean;
+  cooldown_until: string | null;
+}
+
+export interface PvpInfo {
+  fights: { id: number; kind: "gank" | "arena"; attacker: boolean; won: boolean; other: string; other_class: ClassId; at: string }[];
+  duels: { id: number; mine: boolean; stake: number; at: string; other: string; other_class: ClassId; other_level: number }[];
+}
+
+export interface RankRow {
+  name: string;
+  class: ClassId;
+  level: number;
+  lineage: Lineage | null;
+  points: number;
+  wins: number;
+  losses: number;
+}
+
+/** Regras de PvP (iguais às do servidor, só para mostrar na tela). */
+export const PVP = {
+  gankCost: 8,
+  minHp: 20,
+  levelGap: 3,
+  cooldownMin: 15,
+  cut: 0.3,
+  cutInfamia: 0.4,
+  arenaLevel: 10,
+  lineageLevel: 10,
+} as const;
+
+export const LINEAGES: Record<Lineage, { name: string; color: string; bg: string; motto: string; perks: string[] }> = {
+  honra: {
+    name: "Honra",
+    color: "#e0b84b",
+    bg: "#3a321a",
+    motto: "Protege quem farma e cobra caro de quem embosca.",
+    perks: [
+      "Repelir uma emboscada dá ouro extra e +1 de Honra.",
+      "Vingança (emboscar quem te emboscou nas últimas 24 h) dá ouro extra e +2 de Honra.",
+    ],
+  },
+  infamia: {
+    name: "Infâmia",
+    color: "#e0605a",
+    bg: "#3a1416",
+    motto: "Vive de emboscadas. Quanto mais gank, mais fama.",
+    perks: [
+      `Emboscada vencida leva ${PVP.cutInfamia * 100}% do loot da rodada (os outros levam ${PVP.cut * 100}%).`,
+      "Cada emboscada vencida dá ouro extra na hora e +1 de Infâmia.",
+    ],
+  },
+};
 
 export interface GameState {
   character: Character | null;
@@ -80,6 +188,8 @@ export interface GameState {
   log: { text: string; at: string }[];
   server_time: string;
   result?: ActionResult;
+  pvp?: PvpInfo;
+  fight?: Fight;
 }
 
 export const CLASSES: Record<
@@ -163,7 +273,7 @@ export const BUILDINGS: Record<BuildingId, { name: string; level: number; desc: 
   ferreiro: { name: "Ferreiro", level: 5, desc: "Forjar e refinar", detail: "Use madeira e minério para refinar seus equipamentos (+1, +2…) e deixar os afixos mais fortes." },
   artesao: { name: "Artesão", level: 7, desc: "Arcos, couro, tecido", detail: "Fabrique arcos, armaduras de couro e trajes com os materiais da Floresta." },
   feira: { name: "Feira", level: 8, desc: "Comprar e vender", detail: "Compre e venda itens com outros jogadores." },
-  taverna: { name: "Taverna", level: 10, desc: "Contratos e grupos", detail: "Pegue contratos, forme grupos e jure sua Linhagem (Honra ou Infâmia)." },
+  taverna: { name: "Taverna", level: 10, desc: "Linhagem e Arena X1", detail: "Jure sua Linhagem (Honra ou Infâmia) e desafie outros heróis para um X1 na Arena, valendo ouro ou só ranking." },
 };
 
 export const ENERGY_TICK = 300; // 1 ponto a cada 5 minutos
@@ -197,6 +307,7 @@ export function fmtTime(secs: number) {
   return `${m}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export function title(level: number) {
+export function title(level: number, lineage?: Lineage | null) {
+  if (lineage) return `Linhagem da ${LINEAGES[lineage].name}`;
   return level >= 10 ? "Pronto para jurar Linhagem" : "Aspirante do Vale";
 }
