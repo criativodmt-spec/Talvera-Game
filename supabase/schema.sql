@@ -66,6 +66,9 @@ create table if not exists public.expeditions (
   ends_at      timestamptz not null
 );
 
+-- Farm automático (adicionado depois): a expedição rende 25% e o jogo repete sozinho
+alter table public.expeditions add column if not exists auto boolean not null default false;
+
 create table if not exists public.activity_log (
   id           bigint generated always as identity primary key,
   character_id uuid not null references public.characters(id) on delete cascade,
@@ -362,8 +365,9 @@ begin
   );
 end $$;
 
-create or replace function public.start_action(p_action text, p_posture text)
-returns jsonb language plpgsql security definer set search_path = public as $$
+-- Começa uma ação. p_auto = true marca a expedição como farm automático (rende 25%).
+create or replace function public._start_expedition(p_action text, p_posture text, p_auto boolean)
+returns jsonb language plpgsql as $$
 declare
   uid uuid := auth.uid();
   c characters;
@@ -391,9 +395,22 @@ begin
   end if;
 
   update characters set energy = energy - info.cost where id = uid;
-  insert into expeditions (character_id, action, posture, ends_at)
-  values (uid, p_action, p_posture, now() + make_interval(secs => info.secs));
+  insert into expeditions (character_id, action, posture, ends_at, auto)
+  values (uid, p_action, p_posture, now() + make_interval(secs => info.secs), coalesce(p_auto, false));
   return get_state();
+end $$;
+
+create or replace function public.start_action(p_action text, p_posture text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  return _start_expedition(p_action, p_posture, false);
+end $$;
+
+-- Mesma coisa, mas como farm automático (o navegador repete sozinho)
+create or replace function public.start_auto(p_action text, p_posture text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  return _start_expedition(p_action, p_posture, true);
 end $$;
 
 create or replace function public.claim_action()
@@ -402,7 +419,7 @@ declare
   uid uuid := auth.uid();
   c characters;
   e expeditions;
-  oculto boolean;
+  v_rate numeric;
   v_xp int := 0;
   v_gold int := 0;
   v_dmg int := 0;
@@ -425,17 +442,17 @@ begin
   if not found then raise exception 'Nenhuma ação em andamento.'; end if;
   if now() < e.ends_at then raise exception 'Ainda não terminou.'; end if;
 
-  oculto := e.posture = 'oculto';
+  -- Rendimento: exposto 100%, oculto 50%, farm automático 25%
+  v_rate := case when e.auto then 0.25 when e.posture = 'oculto' then 0.5 else 1.0 end;
   v_power := _character_power(c);
 
   if e.action = 'madeira' or e.action = 'ervas' then
     v_mat := e.action;
     v_qty := case e.action when 'madeira' then _rand_int(3, 6) else _rand_int(2, 4) end;
-    if oculto then v_qty := greatest(1, round(v_qty * 0.75)::int); end if;
     v_xp := 10;
     v_drop_chance := 0.05;
     v_weights := array[70, 25, 5, 0, 0];
-    if random() < 0.25 then
+    if random() < 0.25 * v_rate then
       -- às vezes acha minério escondido
       c.materials := jsonb_set(c.materials, '{minerio}', to_jsonb(coalesce((c.materials->>'minerio')::int, 0) + 1));
     end if;
@@ -464,9 +481,11 @@ begin
     v_drop_chance := 0;
   end if;
 
-  if oculto then
-    v_xp := round(v_xp * 0.7)::int;
-    v_drop_chance := v_drop_chance * 0.75;
+  if v_rate < 1 then
+    v_xp := greatest(1, round(v_xp * v_rate)::int);
+    v_gold := round(v_gold * v_rate)::int;
+    v_qty := case when v_qty > 0 then greatest(1, round(v_qty * v_rate)::int) else 0 end;
+    v_drop_chance := v_drop_chance * v_rate;
   end if;
 
   if v_mat is not null then
@@ -504,6 +523,7 @@ begin
     when v_won then 'Venceu ' || v_monster || ' (−' || v_dmg || ' vida, +' || v_gold || ' ouro).'
     else 'Fugiu ferido de ' || v_monster || '.'
   end;
+  if e.auto then v_msg := '[Auto] ' || v_msg; end if;
   perform _log(uid, v_msg);
   if it.id is not null then
     perform _log(uid, 'Encontrou ' || (select name from item_templates where id = it.template_id) || ' (' ||
@@ -514,7 +534,7 @@ begin
 
   st := get_state();
   return st || jsonb_build_object('result', jsonb_build_object(
-    'action', e.action, 'posture', e.posture, 'won', v_won, 'monster', v_monster, 'damage', v_dmg,
+    'action', e.action, 'posture', e.posture, 'auto', e.auto, 'rate', v_rate, 'won', v_won, 'monster', v_monster, 'damage', v_dmg,
     'xp', v_xp, 'gold', v_gold, 'material', v_mat, 'qty', v_qty, 'new_items', v_new_items,
     'level_up', v_level_up, 'message', v_msg));
 end $$;
@@ -611,8 +631,8 @@ begin
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public'
        and p.proname in ('_class_stats','_xp_needed','_rand_int','_affix_value','_item_power','_character_power',
-                         '_regen','_roll_rarity','_grant_item','_log','_action_info',
-                         'create_character','get_state','start_action','claim_action','equip_item',
+                         '_regen','_roll_rarity','_grant_item','_log','_action_info','_start_expedition',
+                         'create_character','get_state','start_action','start_auto','claim_action','equip_item',
                          'unequip_item','sell_item','spend_points')
   loop
     execute format('revoke all on function %s from public', f.sig);

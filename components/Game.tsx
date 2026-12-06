@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
   ArrowLeft,
@@ -22,12 +22,16 @@ import {
   TreePine,
   Zap,
   Lock,
+  Repeat,
+  Square,
 } from "lucide-react";
+import { audio } from "@/lib/audio";
 import { isConfigured, rpc, supabase } from "@/lib/supabase";
 import {
   ACTIONS,
   CLASSES,
   ENERGY_TICK,
+  FARM_RATE,
   HP_TICK,
   RARITY,
   STAT_LABEL,
@@ -35,15 +39,37 @@ import {
   regen,
   title,
   type ActionId,
+  type ActionResult,
   type ClassId,
   type GameState,
   type Posture,
 } from "@/lib/game";
 import { Icon } from "./Icon";
 import Mochila from "./Mochila";
+import { SoundButton } from "./Sound";
 import { Bar, TopBar, type Live } from "./TopBar";
 
 type Tab = "vale" | "mapa" | "floresta" | "perfil" | "mochila";
+
+/** Farm automático: o navegador repete a ação, coleta e recomeça sozinho. */
+export interface AutoFarm {
+  action: ActionId;
+  posture: Posture;
+  cycles: number;
+  xp: number;
+  gold: number;
+  items: number;
+  last: string | null;
+}
+const AUTO_KEY = "talvera-auto-farm";
+
+function resultSound(r: ActionResult | undefined) {
+  if (!r) return;
+  if (r.level_up) audio.play("levelup");
+  else if (!r.won) audio.play("defeat");
+  else if (r.new_items.length > 0) audio.play("item");
+  else audio.play("coin");
+}
 
 export default function Game() {
   const [session, setSession] = useState<Session | null>(null);
@@ -54,6 +80,30 @@ export default function Game() {
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [skew, setSkew] = useState(0); // diferença entre o relógio do servidor e o do navegador
+  const [auto, setAutoState] = useState<AutoFarm | null>(null);
+  const autoBusy = useRef(false);
+
+  const setAuto = useCallback((a: AutoFarm | null) => {
+    setAutoState(a);
+    try {
+      if (a) localStorage.setItem(AUTO_KEY, JSON.stringify(a));
+      else localStorage.removeItem(AUTO_KEY);
+    } catch {}
+  }, []);
+
+  // Som: libera no primeiro toque e retoma o farm automático se estava ligado
+  useEffect(() => {
+    audio.install();
+    try {
+      const raw = localStorage.getItem(AUTO_KEY);
+      if (raw) setAutoState(JSON.parse(raw));
+    } catch {}
+  }, []);
+
+  // Música do Vale (animada) e dos mapas de caça (rápida e dramática)
+  useEffect(() => {
+    audio.setTheme(tab === "floresta" ? "floresta" : "vale");
+  }, [tab]);
 
   // Relógio da tela (barras de energia/vida e contagem da expedição)
   useEffect(() => {
@@ -97,8 +147,49 @@ export default function Game() {
 
   useEffect(() => {
     if (session) call("get_state");
-    else setState(null);
+    else {
+      setState(null);
+      setAutoState(null);
+    }
   }, [session, call]);
+
+  // Laço do farm automático (roda a cada segundo junto com o relógio)
+  useEffect(() => {
+    if (!auto || !state?.character || busy || autoBusy.current) return;
+    const c = state.character;
+    const exp = state.expedition;
+    const serverNow = now + skew;
+    if (exp) {
+      if (new Date(exp.ends_at).getTime() + 800 > serverNow) return;
+      autoBusy.current = true;
+      call("claim_action").then((s) => {
+        autoBusy.current = false;
+        const r = s?.result;
+        if (!s) return setAuto(null);
+        if (!r) return;
+        resultSound(r);
+        setAuto({
+          ...auto,
+          cycles: auto.cycles + 1,
+          xp: auto.xp + r.xp,
+          gold: auto.gold + r.gold,
+          items: auto.items + r.new_items.length,
+          last: r.message + (r.new_items.length ? " + item novo!" : "") + (r.level_up ? " Subiu de nível!" : ""),
+        });
+      });
+      return;
+    }
+    const info = ACTIONS.find((a) => a.id === auto.action)!;
+    const energy = regen(c.energy, 100, c.energy_updated_at, ENERGY_TICK, serverNow).value;
+    const hp = regen(c.hp, c.hp_max, c.hp_updated_at, HP_TICK, serverNow).value;
+    if (energy < info.cost) return; // espera a energia recarregar
+    if ((auto.action === "cacar" || auto.action === "guardiao") && hp < 20) return; // espera a vida
+    autoBusy.current = true;
+    call("start_auto", { p_action: auto.action, p_posture: auto.posture }).then((s) => {
+      autoBusy.current = false;
+      if (!s) setAuto(null); // erro (ex.: mochila cheia): para o automático e mostra o aviso
+    });
+  }, [auto, state, busy, now, skew, call, setAuto]);
 
   useEffect(() => {
     if (!error) return;
@@ -140,8 +231,24 @@ export default function Game() {
           serverNow={serverNow}
           busy={busy}
           go={setTab}
-          start={(a, p) => call("start_action", { p_action: a, p_posture: p })}
-          claim={() => call("claim_action")}
+          start={(a, p) => {
+            audio.play("start");
+            call("start_action", { p_action: a, p_posture: p });
+          }}
+          claim={async () => {
+            const s = await call("claim_action");
+            resultSound(s?.result);
+            return s;
+          }}
+          auto={auto}
+          startAuto={(a, p) => {
+            audio.play("auto_on");
+            setAuto({ action: a, posture: p, cycles: 0, xp: 0, gold: 0, items: 0, last: null });
+          }}
+          stopAuto={() => {
+            audio.play("auto_off");
+            setAuto(null);
+          }}
         />
       )}
       {tab === "mochila" && (
@@ -360,7 +467,11 @@ function TabBar({ tab, go }: { tab: Tab; go: (t: Tab) => void }) {
             key={it.id}
             className={`tab ${on ? "on" : ""}`}
             disabled={it.id === "feira"}
-            onClick={() => it.id !== "feira" && go(it.id)}
+            onClick={() => {
+              if (it.id === "feira") return;
+              audio.play("click");
+              go(it.id);
+            }}
             title={it.id === "feira" ? "Em breve" : undefined}
           >
             {it.icon}
@@ -392,7 +503,8 @@ function Vale({ state, live, go }: { state: GameState; live: Live; go: (t: Tab) 
             <div style={{ fontSize: 20, fontWeight: 700 }}>{c.name}</div>
             <div className="small" style={{ color: "var(--honra)" }}>{CLASSES[c.class].name} · {title(c.level)}</div>
           </div>
-          <button className="back" onClick={() => supabase().auth.signOut()} aria-label="Sair" title="Sair"><LogOut size={16} /></button>
+          <SoundButton />
+          <button className="back" style={{ width: 34, height: 34, flexShrink: 0 }} onClick={() => supabase().auth.signOut()} aria-label="Sair" title="Sair"><LogOut size={16} /></button>
           <div className="gold"><Coins size={18} color="var(--xp)" />{c.gold.toLocaleString("pt-BR")}</div>
         </div>
         <div className="row between small"><span className="row" style={{ gap: 6 }}><Heart size={14} color="var(--hp)" />Vida</span><b>{live.hp.value}/{c.hp_max}</b></div>
@@ -421,7 +533,9 @@ function Vale({ state, live, go }: { state: GameState; live: Live; go: (t: Tab) 
       {exp && (
         <button className="card progress-card row" style={{ color: "var(--text)", textAlign: "left" }} onClick={() => go("floresta")}>
           <Clock size={18} color="var(--xp)" />
-          <span style={{ flex: 1 }}>{ACTIONS.find((a) => a.id === exp.action)?.name} na Floresta</span>
+          <span style={{ flex: 1 }}>
+            {exp.auto ? "Farm automático: " : ""}{ACTIONS.find((a) => a.id === exp.action)?.name} na Floresta
+          </span>
           <span className="small" style={{ color: "var(--xp)" }}>ver →</span>
         </button>
       )}
@@ -494,22 +608,47 @@ function Mapa({ state, live, go }: { state: GameState; live: Live; go: (t: Tab) 
 }
 
 function Floresta({
-  state, live, serverNow, busy, go, start, claim,
+  state, live, serverNow, busy, go, start, claim, auto, startAuto, stopAuto,
 }: {
   state: GameState; live: Live; serverNow: number; busy: boolean; go: (t: Tab) => void;
   start: (a: ActionId, p: Posture) => void; claim: () => Promise<GameState | null>;
+  auto: AutoFarm | null; startAuto: (a: ActionId, p: Posture) => void; stopAuto: () => void;
 }) {
-  const [posture, setPosture] = useState<Posture>("exposto");
+  const [posture, setPosture] = useState<Posture>(auto?.posture ?? "exposto");
+  const [autoArmed, setAutoArmed] = useState(false);
   const [result, setResult] = useState<GameState["result"] | null>(null);
   const c = state.character!;
   const exp = state.expedition;
   const total = exp ? (new Date(exp.ends_at).getTime() - new Date(exp.started_at).getTime()) / 1000 : 0;
   const left = exp ? (new Date(exp.ends_at).getTime() - serverNow) / 1000 : 0;
   const done = exp && left <= 0;
+  const running = !!exp && !done;
   const newItems = useMemo(
     () => (result ? state.items.filter((i) => result.new_items.includes(i.id)) : []),
     [result, state.items],
   );
+
+  // Sons da ação em andamento: golpes da classe, machado, folhas…
+  const expAction = exp?.action;
+  useEffect(() => {
+    if (!running || !expAction) return;
+    let t: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      audio.actionTick(expAction, c.class);
+      t = setTimeout(tick, 1500 + Math.random() * 1800);
+    };
+    t = setTimeout(tick, 600);
+    return () => clearTimeout(t);
+  }, [running, expAction, c.class]);
+
+  const autoInfo = auto ? ACTIONS.find((a) => a.id === auto.action)! : null;
+  let autoStatus = "";
+  if (auto && autoInfo) {
+    if (exp) autoStatus = done ? "Coletando recompensa…" : `${autoInfo.name} · ${fmtTime(left)}`;
+    else if (live.energy.value < autoInfo.cost) autoStatus = `Esperando energia (${live.energy.value}/${autoInfo.cost}, +1 em ${fmtTime(live.energy.nextIn)})`;
+    else if ((auto.action === "cacar" || auto.action === "guardiao") && live.hp.value < 20) autoStatus = "Esperando a vida recarregar para lutar";
+    else autoStatus = "Começando a próxima rodada…";
+  }
 
   return (
     <div className="screen fade-in">
@@ -526,13 +665,13 @@ function Floresta({
         </div>
         <div className="caps" style={{ margin: "12px 0 8px" }}>Postura</div>
         <div className="row">
-          <button className={`posture ${posture === "oculto" ? "on" : ""}`} onClick={() => setPosture("oculto")} disabled={!!exp}>
+          <button className={`posture ${posture === "oculto" ? "on" : ""}`} onClick={() => setPosture("oculto")} disabled={!!exp || !!auto}>
             <div className="row" style={{ gap: 6, fontWeight: 700 }}><EyeOff size={16} />Oculto</div>
-            <div className="small" style={{ color: "var(--text-2)" }}>−30% XP · −25% drop · seguro</div>
+            <div className="small" style={{ color: "var(--text-2)" }}>Rende {FARM_RATE.oculto * 100}% · seguro</div>
           </button>
-          <button className={`posture ${posture === "exposto" ? "on" : ""}`} onClick={() => setPosture("exposto")} disabled={!!exp}>
+          <button className={`posture ${posture === "exposto" ? "on" : ""}`} onClick={() => setPosture("exposto")} disabled={!!exp || !!auto}>
             <div className="row" style={{ gap: 6, fontWeight: 700 }}><Eye size={16} />Exposto</div>
-            <div className="small" style={{ color: "var(--text-2)" }}>100% XP e drop</div>
+            <div className="small" style={{ color: "var(--text-2)" }}>Rende {FARM_RATE.exposto * 100}%</div>
           </button>
         </div>
       </div>
@@ -542,12 +681,14 @@ function Floresta({
           <div className="row between" style={{ marginBottom: 8 }}>
             <div className="row" style={{ gap: 8, fontWeight: 700 }}>
               <Clock size={18} color="var(--xp)" />
-              {ACTIONS.find((a) => a.id === exp.action)?.name} ({exp.posture})
+              {ACTIONS.find((a) => a.id === exp.action)?.name} ({exp.auto ? "automático" : exp.posture})
             </div>
             <b style={{ color: "var(--xp)" }}>{done ? "pronto!" : fmtTime(left)}</b>
           </div>
           <Bar value={total - Math.max(0, left)} max={total} color="var(--xp)" track="#3a2c14" />
-          {done ? (
+          {done && auto ? (
+            <div className="small" style={{ color: "var(--vale)", marginTop: 8 }}>O farm automático vai coletar sozinho.</div>
+          ) : done ? (
             <button
               className="btn"
               style={{ marginTop: 12 }}
@@ -561,9 +702,58 @@ function Floresta({
             </button>
           ) : (
             <div className="small" style={{ color: "var(--muted)", marginTop: 8 }}>
-              Você pode fechar o jogo; a ação continua no servidor.
+              {auto
+                ? "Quando terminar, o farm automático coleta e recomeça sozinho."
+                : "Você pode fechar o jogo; a ação continua no servidor."}
             </div>
           )}
+        </div>
+      )}
+
+      {auto && autoInfo ? (
+        <div className="card auto-card running fade-in" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="row between">
+            <div className="row" style={{ gap: 8, fontWeight: 700 }}>
+              <Repeat size={18} color="var(--vale)" className="spin" />
+              Farm automático ligado
+            </div>
+            <span className="tag" style={{ background: "#3d4524", color: "var(--vale)" }}>Rende {FARM_RATE.auto * 100}%</span>
+          </div>
+          <div className="small" style={{ color: "var(--text-2)" }}>{autoStatus}</div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <span className="tag" style={{ background: "#2c2c2c", color: "var(--text)" }}>{auto.cycles} rodadas</span>
+            <span className="tag" style={{ background: "#3a2c14", color: "var(--xp)" }}>+{auto.xp} XP</span>
+            <span className="tag" style={{ background: "#3a2c14", color: "var(--honra)" }}>+{auto.gold} ouro</span>
+            <span className="tag" style={{ background: "#2a2440", color: "#b9a8ff" }}>{auto.items} itens</span>
+          </div>
+          {auto.last && <div className="small" style={{ color: "var(--muted)" }}>Última: {auto.last}</div>}
+          <button className="btn danger small" onClick={stopAuto}>
+            <span className="row" style={{ gap: 6, justifyContent: "center" }}><Square size={14} />Parar farm automático</span>
+          </button>
+          <div className="small" style={{ color: "var(--muted)" }}>Deixe o jogo aberto (pode ser em outra aba do Talvera). Os itens vão direto para a mochila.</div>
+        </div>
+      ) : (
+        <div className={`card auto-card ${autoArmed ? "running" : ""}`} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="row between">
+            <div className="row" style={{ gap: 8, fontWeight: 700 }}>
+              <Repeat size={18} color="var(--vale)" />
+              Farm automático
+            </div>
+            <button
+              className={`switch ${autoArmed ? "on" : ""}`}
+              role="switch"
+              aria-checked={autoArmed}
+              aria-label="Farm automático"
+              onClick={() => { audio.play("click"); setAutoArmed(!autoArmed); }}
+            >
+              <span />
+            </button>
+          </div>
+          <div className="small" style={{ color: "var(--text-2)" }}>
+            {autoArmed
+              ? "Agora escolha uma ação abaixo: o herói repete sozinho, coleta a recompensa e guarda na mochila."
+              : `Rende ${FARM_RATE.auto * 100}%. O herói farma sozinho em loop enquanto o jogo estiver aberto.`}
+          </div>
         </div>
       )}
 
@@ -580,8 +770,13 @@ function Floresta({
           <button
             key={a.id}
             className="card action"
-            disabled={busy || !!exp || locked || noEnergy}
-            onClick={() => start(a.id, posture)}
+            disabled={busy || !!auto || (!!exp && !autoArmed) || locked || (noEnergy && !autoArmed)}
+            onClick={() => {
+              if (autoArmed) {
+                setAutoArmed(false);
+                startAuto(a.id, posture);
+              } else start(a.id, posture);
+            }}
           >
             <div className="icon-box" style={{ background: a.id === "guardiao" ? "#2a2440" : "#2c2f22", color: a.id === "guardiao" ? "#b9a8ff" : "var(--vale)" }}>
               <Icon name={a.icon} />
