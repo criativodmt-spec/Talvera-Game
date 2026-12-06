@@ -40,6 +40,7 @@ export interface Item {
   slot_type: "cabeca" | "peito" | "luvas" | "botas" | "traje" | "arma";
   icon: string;
   base_power: number;
+  weapon_class?: ClassId | null; // arma de uma classe só (null = serve para todas)
   rarity: Rarity;
   affixes: Affix[];
   refine: number;
@@ -141,6 +142,29 @@ export const ACTIONS: {
 
 /** Rendimento de cada modo de farm (XP, ouro, materiais e chance de drop). */
 export const FARM_RATE = { exposto: 1, oculto: 0.5, auto: 0.25 } as const;
+
+/** Classe que o item favorece: a dona da arma, ou a classe com mais afixos no item. */
+export function favoredClass(item: Item): ClassId | null {
+  if (item.weapon_class) return item.weapon_class;
+  const count = new Map<ClassId, number>();
+  for (const a of item.affixes) {
+    const cls = (Object.keys(CLASSES) as ClassId[]).find((k) => CLASSES[k].stats.includes(a.stat));
+    if (cls) count.set(cls, (count.get(cls) ?? 0) + 1);
+  }
+  let best: ClassId | null = null;
+  for (const [k, v] of count) if (!best || v > count.get(best)!) best = k;
+  return best;
+}
+
+/** Prédios do Vale e o nível em que cada um libera. */
+export type BuildingId = "ferreiro" | "alquimia" | "taverna" | "artesao" | "feira";
+export const BUILDINGS: Record<BuildingId, { name: string; level: number; desc: string; detail: string }> = {
+  alquimia: { name: "Alquimia", level: 3, desc: "Poções e elixires", detail: "Transforme as ervas que você colhe em poções de vida e elixires de energia." },
+  ferreiro: { name: "Ferreiro", level: 5, desc: "Forjar e refinar", detail: "Use madeira e minério para refinar seus equipamentos (+1, +2…) e deixar os afixos mais fortes." },
+  artesao: { name: "Artesão", level: 7, desc: "Arcos, couro, tecido", detail: "Fabrique arcos, armaduras de couro e trajes com os materiais da Floresta." },
+  feira: { name: "Feira", level: 8, desc: "Comprar e vender", detail: "Compre e venda itens com outros jogadores." },
+  taverna: { name: "Taverna", level: 10, desc: "Contratos e grupos", detail: "Pegue contratos, forme grupos e jure sua Linhagem (Honra ou Infâmia)." },
+};
 
 export const ENERGY_TICK = 300; // 1 ponto a cada 5 minutos
 export const HP_TICK = 30; // 1 ponto de vida a cada 30 segundos

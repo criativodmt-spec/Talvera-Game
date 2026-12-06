@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   Backpack,
   Beer,
-  Bell,
   Clock,
   Coins,
   EyeOff,
@@ -38,14 +37,17 @@ import {
   fmtTime,
   regen,
   title,
+  BUILDINGS,
   type ActionId,
   type ActionResult,
+  type BuildingId,
   type ClassId,
   type GameState,
   type Posture,
 } from "@/lib/game";
 import { Icon } from "./Icon";
 import Mochila from "./Mochila";
+import { Diario } from "./Diario";
 import { SoundButton } from "./Sound";
 import { Bar, TopBar, type Live } from "./TopBar";
 
@@ -81,6 +83,7 @@ export default function Game() {
   const [now, setNow] = useState(() => Date.now());
   const [skew, setSkew] = useState(0); // diferença entre o relógio do servidor e o do navegador
   const [auto, setAutoState] = useState<AutoFarm | null>(null);
+  const [building, setBuilding] = useState<BuildingId | null>(null);
   const autoBusy = useRef(false);
 
   const setAuto = useCallback((a: AutoFarm | null) => {
@@ -222,7 +225,7 @@ export default function Game() {
   return (
     <div className="app">
       {toast}
-      {tab === "vale" && <Vale state={state} live={live} go={setTab} />}
+      {tab === "vale" && <Vale state={state} live={live} go={setTab} info={setBuilding} />}
       {tab === "mapa" && <Mapa state={state} live={live} go={setTab} />}
       {tab === "floresta" && (
         <Floresta
@@ -271,7 +274,8 @@ export default function Game() {
           spend={(a1, a2, a3, auto) => call("spend_points", { p_a1: a1, p_a2: a2, p_a3: a3, p_auto: auto })}
         />
       )}
-      <TabBar tab={tab} go={setTab} />
+      <TabBar tab={tab} go={setTab} feira={() => setBuilding("feira")} />
+      {building && <BuildingInfo id={building} level={c.level} close={() => setBuilding(null)} />}
     </div>
   );
 }
@@ -450,7 +454,42 @@ function CreateHero({ busy, onCreate }: { busy: boolean; onCreate: (name: string
 
 /* ------------------------------------------------------------------ */
 
-function TabBar({ tab, go }: { tab: Tab; go: (t: Tab) => void }) {
+function BuildingInfo({ id, level, close }: { id: BuildingId; level: number; close: () => void }) {
+  const b = BUILDINGS[id];
+  const ready = level >= b.level;
+  return (
+    <div className="modal-bg" onClick={close}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="row between">
+          <div className="display h2">{b.name}</div>
+          <span className="tag" style={{ background: ready ? "#3d4524" : "#3a2c14", color: ready ? "var(--vale)" : "var(--xp)" }}>
+            Libera no nível {b.level}
+          </span>
+        </div>
+        <div className="muted">{b.detail}</div>
+        <div className="card small" style={{ color: ready ? "var(--vale)" : "var(--text-2)" }}>
+          {ready
+            ? `Você já está no nível ${level}! ${b.name} chega numa próxima atualização do jogo. Fique de olho no sino do Diário.`
+            : `Você está no nível ${level}. Faltam ${b.level - level} ${b.level - level === 1 ? "nível" : "níveis"} para entrar. Cace na Floresta Sussurrante para subir.`}
+        </div>
+        <div className="caps">Próximas liberações</div>
+        <ul className="log">
+          {(Object.keys(BUILDINGS) as BuildingId[])
+            .sort((a, z) => BUILDINGS[a].level - BUILDINGS[z].level)
+            .map((k) => (
+              <li key={k} className="row between">
+                <span style={{ color: k === id ? "var(--text)" : undefined }}>{BUILDINGS[k].name}</span>
+                <b style={{ color: level >= BUILDINGS[k].level ? "var(--vale)" : "var(--text-2)" }}>Nv. {BUILDINGS[k].level}</b>
+              </li>
+            ))}
+        </ul>
+        <button className="btn small" onClick={close}>Entendi</button>
+      </div>
+    </div>
+  );
+}
+
+function TabBar({ tab, go, feira }: { tab: Tab; go: (t: Tab) => void; feira: () => void }) {
   const items: { id: Tab | "feira"; label: string; icon: React.ReactNode }[] = [
     { id: "vale", label: "Vale", icon: <House size={22} /> },
     { id: "mapa", label: "Mapa", icon: <MapIcon size={22} /> },
@@ -466,14 +505,14 @@ function TabBar({ tab, go }: { tab: Tab; go: (t: Tab) => void }) {
           <button
             key={it.id}
             className={`tab ${on ? "on" : ""}`}
-            disabled={it.id === "feira"}
             onClick={() => {
-              if (it.id === "feira") return;
               audio.play("click");
-              go(it.id);
+              if (it.id === "feira") feira();
+              else go(it.id);
             }}
-            title={it.id === "feira" ? "Em breve" : undefined}
+            title={it.id === "feira" ? `Libera no nível ${BUILDINGS.feira.level}` : undefined}
           >
+            {it.id === "feira" && <span className="dot">!</span>}
             {it.icon}
             {it.label}
           </button>
@@ -485,14 +524,14 @@ function TabBar({ tab, go }: { tab: Tab; go: (t: Tab) => void }) {
 
 /* ------------------------------------------------------------------ */
 
-function Vale({ state, live, go }: { state: GameState; live: Live; go: (t: Tab) => void }) {
+function Vale({ state, live, go, info }: { state: GameState; live: Live; go: (t: Tab) => void; info: (b: BuildingId) => void }) {
   const c = state.character!;
   const exp = state.expedition;
-  const npcs = [
-    { name: "Ferreiro", desc: "Forjar e refinar", icon: <Hammer size={22} />, bg: "#3a2e1c", fg: "#e0a15a" },
-    { name: "Alquimia", desc: "Poções e elixires", icon: <FlaskConical size={22} />, bg: "#173431", fg: "#2fb59a" },
-    { name: "Taverna", desc: "Contratos e grupos", icon: <Beer size={22} />, bg: "#3a321a", fg: "#e0b84b" },
-    { name: "Artesão", desc: "Arcos, couro, tecido", icon: <Hammer size={22} />, bg: "#2c2f22", fg: "#9aaf55" },
+  const npcs: { id: BuildingId; icon: React.ReactNode; bg: string; fg: string }[] = [
+    { id: "ferreiro", icon: <Hammer size={22} />, bg: "#3a2e1c", fg: "#e0a15a" },
+    { id: "alquimia", icon: <FlaskConical size={22} />, bg: "#173431", fg: "#2fb59a" },
+    { id: "taverna", icon: <Beer size={22} />, bg: "#3a321a", fg: "#e0b84b" },
+    { id: "artesao", icon: <Hammer size={22} />, bg: "#2c2f22", fg: "#9aaf55" },
   ];
   return (
     <div className="screen fade-in">
@@ -541,22 +580,24 @@ function Vale({ state, live, go }: { state: GameState; live: Live; go: (t: Tab) 
       )}
 
       <div className="grid2">
-        {npcs.map((n) => (
-          <div key={n.name} className="card npc" style={{ opacity: 0.75 }}>
-            <span className="tag soon" style={{ background: "#2c2c2c", color: "var(--muted)" }}>em breve</span>
-            <div className="icon-box" style={{ background: n.bg, color: n.fg }}>{n.icon}</div>
-            <div className="display" style={{ fontSize: 24 }}>{n.name}</div>
-            <div className="small" style={{ color: "var(--text-2)" }}>{n.desc}</div>
-          </div>
-        ))}
+        {npcs.map((n) => {
+          const b = BUILDINGS[n.id];
+          const ready = c.level >= b.level;
+          return (
+            <button key={n.id} className="card npc" onClick={() => { audio.play("click"); info(n.id); }} aria-label={`${b.name}: libera no nível ${b.level}`}>
+              <span className={`balloon ${ready ? "ready" : ""}`}>!</span>
+              <span className="tag soon" style={{ background: ready ? "#3d4524" : "#2c2c2c", color: ready ? "var(--vale)" : "var(--muted)" }}>
+                Nv. {b.level}
+              </span>
+              <div className="icon-box" style={{ background: n.bg, color: n.fg, opacity: 0.8 }}>{n.icon}</div>
+              <div className="display" style={{ fontSize: 24 }}>{b.name}</div>
+              <div className="small" style={{ color: "var(--text-2)" }}>{b.desc}</div>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="card">
-        <div className="row" style={{ gap: 8, marginBottom: 6 }}><Bell size={16} color="var(--text-2)" /><span className="caps">Diário do herói</span></div>
-        <ul className="log">
-          {state.log.slice(0, 5).map((l, i) => <li key={i}>{l.text}</li>)}
-        </ul>
-      </div>
+      <Diario log={state.log} />
 
       <div className="row">
         <div style={{ width: 34, height: 34, transform: "rotate(45deg)", background: "var(--xp)", borderRadius: 6, display: "grid", placeItems: "center", flexShrink: 0 }}>

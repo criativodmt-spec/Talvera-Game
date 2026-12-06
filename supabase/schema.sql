@@ -44,6 +44,10 @@ create table if not exists public.item_templates (
   base_power int  not null
 );
 
+-- Armas têm dona: só a classe indicada equipa (null = qualquer classe, ex.: armaduras)
+alter table public.item_templates add column if not exists class text
+  check (class is null or class in ('cavaleiro','mago','arqueiro','assassino'));
+
 create table if not exists public.items (
   id            uuid primary key default gen_random_uuid(),
   owner         uuid not null references public.characters(id) on delete cascade,
@@ -106,25 +110,26 @@ create policy "catalogo publico" on public.item_templates for select to anon, au
 -- Catálogo de itens da Floresta Sussurrante
 -- ---------------------------------------------------------------------
 
-insert into public.item_templates (id, name, slot_type, icon, base_power) values
-  ('elmo_couro',        'Elmo de Couro Curtido',   'cabeca', 'crown',     6),
-  ('capuz_mateiro',     'Capuz do Mateiro',        'cabeca', 'crown',     5),
-  ('peitoral_couro',    'Peitoral de Couro',       'peito',  'shield',    9),
-  ('cota_aneis',        'Cota de Anéis',           'peito',  'shield',   11),
-  ('luvas_caca',        'Luvas de Caça',           'luvas',  'hand',      4),
-  ('manoplas_ferro',    'Manoplas de Ferro',       'luvas',  'hand',      6),
-  ('botas_andarilho',   'Botas de Andarilho',      'botas',  'footprints',4),
-  ('botas_musgo',       'Botas de Musgo',          'botas',  'footprints',5),
-  ('capa_floresta',     'Capa da Floresta',        'traje',  'shirt',     3),
-  ('manto_sussurro',    'Manto do Sussurro',       'traje',  'shirt',     4),
-  ('espada_curta',      'Espada Curta',            'arma',   'sword',    10),
-  ('machado_lenhador',  'Machado do Lenhador',     'arma',   'axe',      12),
-  ('arco_freixo',       'Arco de Freixo',          'arma',   'target',   10),
-  ('cajado_galho',      'Cajado de Galho Antigo',  'arma',   'wand',      9),
-  ('adaga_espinho',     'Adaga de Espinho',        'arma',   'dagger',    8),
-  ('escudo_carvalho',   'Escudo de Carvalho',      'arma',   'shield',    8)
+insert into public.item_templates (id, name, slot_type, icon, base_power, class) values
+  ('elmo_couro',        'Elmo de Couro Curtido',   'cabeca', 'crown',     6, null),
+  ('capuz_mateiro',     'Capuz do Mateiro',        'cabeca', 'crown',     5, null),
+  ('peitoral_couro',    'Peitoral de Couro',       'peito',  'shield',    9, null),
+  ('cota_aneis',        'Cota de Anéis',           'peito',  'shield',   11, null),
+  ('luvas_caca',        'Luvas de Caça',           'luvas',  'hand',      4, null),
+  ('manoplas_ferro',    'Manoplas de Ferro',       'luvas',  'hand',      6, null),
+  ('botas_andarilho',   'Botas de Andarilho',      'botas',  'footprints',4, null),
+  ('botas_musgo',       'Botas de Musgo',          'botas',  'footprints',5, null),
+  ('capa_floresta',     'Capa da Floresta',        'traje',  'shirt',     3, null),
+  ('manto_sussurro',    'Manto do Sussurro',       'traje',  'shirt',     4, null),
+  ('espada_curta',      'Espada Curta',            'arma',   'sword',    10, 'cavaleiro'),
+  ('machado_lenhador',  'Machado do Lenhador',     'arma',   'axe',      12, 'cavaleiro'),
+  ('escudo_carvalho',   'Escudo de Carvalho',      'arma',   'shield',    8, 'cavaleiro'),
+  ('cajado_galho',      'Cajado de Galho Antigo',  'arma',   'wand',      9, 'mago'),
+  ('arco_freixo',       'Arco de Freixo',          'arma',   'target',   10, 'arqueiro'),
+  ('adaga_espinho',     'Adaga de Espinho',        'arma',   'dagger',    8, 'assassino')
 on conflict (id) do update
-  set name = excluded.name, slot_type = excluded.slot_type, icon = excluded.icon, base_power = excluded.base_power;
+  set name = excluded.name, slot_type = excluded.slot_type, icon = excluded.icon, base_power = excluded.base_power,
+      class = excluded.class;
 
 -- ---------------------------------------------------------------------
 -- Regras auxiliares (internas, o navegador não chama)
@@ -244,7 +249,9 @@ begin
   return 'basico';
 end $$;
 
--- Cria um item sorteado na mochila do jogador
+-- Cria um item sorteado na mochila do jogador.
+-- Qualquer item pode cair para qualquer classe (arma de outra classe vai para a
+-- Feira e movimenta o comércio). Arma sempre vem com pelo menos 1 afixo da classe dela.
 create or replace function public._grant_item(p_owner uuid, p_rarity text)
 returns public.items language plpgsql volatile as $$
 declare
@@ -252,8 +259,9 @@ declare
                             'precisao','mobilidade','impeto','letalidade','furtividade','pericia_furto'];
   n int;
   lo int; hi int;
-  v_template text;
+  v_template public.item_templates;
   v_affixes jsonb := '[]'::jsonb;
+  v_first text;
   s text;
   it public.items;
 begin
@@ -265,14 +273,20 @@ begin
          case p_rarity when 'basico' then 7 when 'intermediario' then 12 when 'raro' then 22 when 'epico' then 35 else 50 end
     into lo, hi;
 
-  for s in select x from unnest(all_stats) x order by random() limit n loop
+  select * into v_template from public.item_templates order by random() limit 1;
+
+  if v_template.class is not null then
+    v_first := (public._class_stats(v_template.class))[public._rand_int(1, 3)];
+    v_affixes := jsonb_build_array(jsonb_build_object('stat', v_first, 'roll', public._rand_int(lo, hi)));
+    n := n - 1;
+  end if;
+
+  for s in select x from unnest(all_stats) x where x is distinct from v_first order by random() limit n loop
     v_affixes := v_affixes || jsonb_build_object('stat', s, 'roll', public._rand_int(lo, hi));
   end loop;
 
-  select id into v_template from public.item_templates order by random() limit 1;
-
   insert into public.items (owner, template_id, rarity, affixes)
-  values (p_owner, v_template, p_rarity, v_affixes)
+  values (p_owner, v_template.id, p_rarity, v_affixes)
   returning * into it;
   return it;
 end $$;
@@ -343,7 +357,7 @@ begin
 
   select coalesce(jsonb_agg(jsonb_build_object(
            'id', i.id, 'template_id', i.template_id, 'name', t.name, 'slot_type', t.slot_type,
-           'icon', t.icon, 'base_power', t.base_power, 'rarity', i.rarity, 'affixes', i.affixes,
+           'icon', t.icon, 'base_power', t.base_power, 'weapon_class', t.class, 'rarity', i.rarity, 'affixes', i.affixes,
            'refine', i.refine, 'equipped_slot', i.equipped_slot, 'power', _item_power(i, c.class))
            order by i.created_at desc), '[]'::jsonb)
     into v_items
@@ -544,12 +558,16 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   uid uuid := auth.uid();
   v_type text;
+  v_wclass text;
 begin
   if uid is null then raise exception 'Faça login primeiro.'; end if;
-  select t.slot_type into v_type
+  select t.slot_type, t.class into v_type, v_wclass
     from items i join item_templates t on t.id = i.template_id
    where i.id = p_item and i.owner = uid;
   if not found then raise exception 'Item não encontrado.'; end if;
+  if v_wclass is not null and v_wclass <> (select class from characters where id = uid) then
+    raise exception 'Essa arma é de outra classe. Venda ou guarde para outro herói.';
+  end if;
 
   if p_slot is null then
     p_slot := case when v_type = 'arma' then
