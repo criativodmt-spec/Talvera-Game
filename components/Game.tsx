@@ -23,6 +23,8 @@ import {
   Lock,
   Repeat,
   Square,
+  Crosshair,
+  Swords,
 } from "lucide-react";
 import { audio } from "@/lib/audio";
 import { isConfigured, rpc, supabase } from "@/lib/supabase";
@@ -42,16 +44,19 @@ import {
   type ActionResult,
   type BuildingId,
   type ClassId,
+  type Fight,
   type GameState,
+  PVP,
   type Posture,
 } from "@/lib/game";
 import { Icon } from "./Icon";
 import Mochila from "./Mochila";
 import { Diario } from "./Diario";
+import { CacaModal, FightModal, PvpHistory, Taverna } from "./Pvp";
 import { SoundButton } from "./Sound";
 import { Bar, TopBar, type Live } from "./TopBar";
 
-type Tab = "vale" | "mapa" | "floresta" | "perfil" | "mochila";
+type Tab = "vale" | "mapa" | "floresta" | "perfil" | "mochila" | "taverna";
 
 /** Farm automático: o navegador repete a ação, coleta e recomeça sozinho. */
 export interface AutoFarm {
@@ -84,6 +89,7 @@ export default function Game() {
   const [skew, setSkew] = useState(0); // diferença entre o relógio do servidor e o do navegador
   const [auto, setAutoState] = useState<AutoFarm | null>(null);
   const [building, setBuilding] = useState<BuildingId | null>(null);
+  const [fight, setFight] = useState<Fight | null>(null);
   const autoBusy = useRef(false);
 
   const setAuto = useCallback((a: AutoFarm | null) => {
@@ -225,7 +231,29 @@ export default function Game() {
   return (
     <div className="app">
       {toast}
-      {tab === "vale" && <Vale state={state} live={live} go={setTab} info={setBuilding} />}
+      {tab === "vale" && (
+        <Vale
+          state={state}
+          live={live}
+          go={setTab}
+          info={(b) => (b === "taverna" && c.level >= BUILDINGS.taverna.level ? setTab("taverna") : setBuilding(b))}
+        />
+      )}
+      {tab === "taverna" && (
+        <Taverna
+          state={state}
+          live={live}
+          busy={busy}
+          back={() => setTab("vale")}
+          swear={(l) => call("swear_lineage", { p_lineage: l })}
+          challenge={(name, stake) => call("arena_challenge", { p_name: name, p_stake: stake })}
+          respond={async (id, accept) => {
+            const s = await call("arena_respond", { p_duel: id, p_accept: accept });
+            if (s?.fight) setFight(s.fight);
+          }}
+          cancel={(id) => call("arena_cancel", { p_duel: id })}
+        />
+      )}
       {tab === "mapa" && <Mapa state={state} live={live} go={setTab} />}
       {tab === "floresta" && (
         <Floresta
@@ -252,6 +280,11 @@ export default function Game() {
             audio.play("auto_off");
             setAuto(null);
           }}
+          attack={async (id) => {
+            const s = await call("pvp_attack", { p_target: id });
+            if (s?.fight) setFight(s.fight);
+            return !!s;
+          }}
         />
       )}
       {tab === "mochila" && (
@@ -274,6 +307,7 @@ export default function Game() {
           spend={(a1, a2, a3, auto) => call("spend_points", { p_a1: a1, p_a2: a2, p_a3: a3, p_auto: auto })}
         />
       )}
+      {fight && <FightModal fight={fight} close={() => setFight(null)} />}
       <TabBar tab={tab} go={setTab} feira={() => setBuilding("feira")} />
       {building && <BuildingInfo id={building} level={c.level} close={() => setBuilding(null)} />}
     </div>
@@ -540,7 +574,7 @@ function Vale({ state, live, go, info }: { state: GameState; live: Live; go: (t:
           <div className="hero-avatar"><Icon name={CLASSES[c.class].icon} size={26} /></div>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 20, fontWeight: 700 }}>{c.name}</div>
-            <div className="small" style={{ color: "var(--honra)" }}>{CLASSES[c.class].name} · {title(c.level)}</div>
+            <div className="small" style={{ color: "var(--honra)" }}>{CLASSES[c.class].name} · {title(c.level, c.lineage)}</div>
           </div>
           <SoundButton />
           <button className="back" style={{ width: 34, height: 34, flexShrink: 0 }} onClick={() => supabase().auth.signOut()} aria-label="Sair" title="Sair"><LogOut size={16} /></button>
@@ -574,6 +608,9 @@ function Vale({ state, live, go, info }: { state: GameState; live: Live; go: (t:
           <Clock size={18} color="var(--xp)" />
           <span style={{ flex: 1 }}>
             {exp.auto ? "Farm automático: " : ""}{ACTIONS.find((a) => a.id === exp.action)?.name} na Floresta
+            {!!exp.loot_cut && exp.ganked_by_name && (
+              <span className="small" style={{ display: "block", color: "#ff8f86" }}>Emboscado por {exp.ganked_by_name}</span>
+            )}
           </span>
           <span className="small" style={{ color: "var(--xp)" }}>ver →</span>
         </button>
@@ -585,7 +622,9 @@ function Vale({ state, live, go, info }: { state: GameState; live: Live; go: (t:
           const ready = c.level >= b.level;
           return (
             <button key={n.id} className="card npc" onClick={() => { audio.play("click"); info(n.id); }} aria-label={`${b.name}: libera no nível ${b.level}`}>
-              <span className={`balloon ${ready ? "ready" : ""}`}>!</span>
+              <span className={`balloon ${ready ? "ready" : ""}`}>
+                {n.id === "taverna" && ready && (state.pvp?.duels ?? []).some((d) => !d.mine) ? (state.pvp?.duels ?? []).filter((d) => !d.mine).length : "!"}
+              </span>
               <span className="tag soon" style={{ background: ready ? "#3d4524" : "#2c2c2c", color: ready ? "var(--vale)" : "var(--muted)" }}>
                 Nv. {b.level}
               </span>
@@ -617,7 +656,7 @@ function Vale({ state, live, go, info }: { state: GameState; live: Live; go: (t:
 
 function Mapa({ state, live, go }: { state: GameState; live: Live; go: (t: Tab) => void }) {
   const zones = [
-    { name: "Floresta Sussurrante", desc: "Nv. 1–20 · madeira, ervas, criaturas", open: true },
+    { name: "Floresta Sussurrante", desc: "Nv. 1–20 · madeira, ervas, criaturas · PvP aberto", open: true },
     { name: "Ponte de Gorvak", desc: "Mega-boss do Nv. 10", open: false },
     { name: "Planícies", desc: "Nv. 11–20", open: false },
     { name: "Pedreiras de Ferro", desc: "Nv. 21–30", open: false },
@@ -626,7 +665,10 @@ function Mapa({ state, live, go }: { state: GameState; live: Live; go: (t: Tab) 
   return (
     <div className="screen fade-in">
       <TopBar name="Mapa" back={() => go("vale")} state={state} live={live} />
-      <p className="muted" style={{ margin: 0 }}>Cordhan se abre conforme você avança. Neste protótipo, a Floresta Sussurrante está liberada.</p>
+      <p className="muted" style={{ margin: 0 }}>
+        Cordhan se abre conforme você avança. Neste protótipo, a Floresta Sussurrante está liberada.
+        Fora do Vale Central o PvP é aberto: quem farma Exposto pode ser emboscado por outros jogadores.
+      </p>
       {zones.map((z) => (
         <button
           key={z.name}
@@ -649,12 +691,14 @@ function Mapa({ state, live, go }: { state: GameState; live: Live; go: (t: Tab) 
 }
 
 function Floresta({
-  state, live, serverNow, busy, go, start, claim, auto, startAuto, stopAuto,
+  state, live, serverNow, busy, go, start, claim, auto, startAuto, stopAuto, attack,
 }: {
   state: GameState; live: Live; serverNow: number; busy: boolean; go: (t: Tab) => void;
   start: (a: ActionId, p: Posture) => void; claim: () => Promise<GameState | null>;
   auto: AutoFarm | null; startAuto: (a: ActionId, p: Posture) => void; stopAuto: () => void;
+  attack: (id: string) => Promise<boolean>;
 }) {
+  const [hunting, setHunting] = useState(false);
   const [posture, setPosture] = useState<Posture>(auto?.posture ?? "exposto");
   const [autoArmed, setAutoArmed] = useState(false);
   const [result, setResult] = useState<GameState["result"] | null>(null);
@@ -700,19 +744,19 @@ function Floresta({
             <TreePine size={22} color="var(--forest)" />
             <span className="display" style={{ fontSize: 24 }}>Floresta Sussurrante</span>
           </div>
-          <span className="tag" style={{ background: "#12302a", color: "var(--forest)", border: "1px solid #2c6b5d" }}>
-            {posture === "oculto" ? "Furtiva" : "Aberta"}
+          <span className="tag" style={{ background: "#3a1416", color: "#ff8f86", border: "1px solid #6b2328" }}>
+            PvP aberto
           </span>
         </div>
         <div className="caps" style={{ margin: "12px 0 8px" }}>Postura</div>
         <div className="row">
           <button className={`posture ${posture === "oculto" ? "on" : ""}`} onClick={() => setPosture("oculto")} disabled={!!exp || !!auto}>
             <div className="row" style={{ gap: 6, fontWeight: 700 }}><EyeOff size={16} />Oculto</div>
-            <div className="small" style={{ color: "var(--text-2)" }}>Rende {FARM_RATE.oculto * 100}% · seguro</div>
+            <div className="small" style={{ color: "var(--text-2)" }}>Rende {FARM_RATE.oculto * 100}% · imune a gank</div>
           </button>
           <button className={`posture ${posture === "exposto" ? "on" : ""}`} onClick={() => setPosture("exposto")} disabled={!!exp || !!auto}>
             <div className="row" style={{ gap: 6, fontWeight: 700 }}><Eye size={16} />Exposto</div>
-            <div className="small" style={{ color: "var(--text-2)" }}>Rende {FARM_RATE.exposto * 100}%</div>
+            <div className="small" style={{ color: "var(--text-2)" }}>Rende {FARM_RATE.exposto * 100}% · pode levar gank</div>
           </button>
         </div>
       </div>
@@ -727,6 +771,14 @@ function Floresta({
             <b style={{ color: "var(--xp)" }}>{done ? "pronto!" : fmtTime(left)}</b>
           </div>
           <Bar value={total - Math.max(0, left)} max={total} color="var(--xp)" track="#3a2c14" />
+          {!!exp.loot_cut && exp.ganked_by_name && (
+            <div className="small" style={{ color: "#ff8f86", marginTop: 8 }}>
+              {exp.ganked_by_name} te emboscou e vai levar {Math.round(exp.loot_cut * 100)}% desta rodada. Vingue-se em “Caçar jogadores”.
+            </div>
+          )}
+          {!exp.loot_cut && exp.ganked_by && (
+            <div className="small" style={{ color: "var(--vale)", marginTop: 8 }}>Você repeliu uma emboscada. Está protegido até o fim da rodada.</div>
+          )}
           {done && auto ? (
             <div className="small" style={{ color: "var(--vale)", marginTop: 8 }}>O farm automático vai coletar sozinho.</div>
           ) : done ? (
@@ -793,10 +845,21 @@ function Floresta({
           <div className="small" style={{ color: "var(--text-2)" }}>
             {autoArmed
               ? "Agora escolha uma ação abaixo: o herói repete sozinho, coleta a recompensa e guarda na mochila."
-              : `Rende ${FARM_RATE.auto * 100}%. O herói farma sozinho em loop enquanto o jogo estiver aberto.`}
+              : `Rende ${FARM_RATE.auto * 100}%. O herói farma sozinho em loop enquanto o jogo estiver aberto. Conta como Exposto (pode levar gank).`}
           </div>
         </div>
       )}
+
+      <button className="card action" style={{ borderColor: "#6b2328", background: "#1f1213" }} disabled={busy} onClick={() => { audio.play("click"); setHunting(true); }}>
+        <div className="icon-box" style={{ background: "#3a1416", color: "#ff8f86" }}><Crosshair size={22} /></div>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontWeight: 700, fontSize: 16 }}>Caçar jogadores</div>
+          <div className="small" style={{ color: "var(--text-2)" }}>
+            Embosque quem está Exposto aqui (até {PVP.levelGap} níveis de diferença) e leve {PVP.cut * 100}% do loot da rodada
+          </div>
+        </div>
+        <div className="cost"><Zap size={14} />{PVP.gankCost}</div>
+      </button>
 
       <div className="row" style={{ justifyContent: "center", gap: 12, margin: "4px 0" }}>
         <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
@@ -839,6 +902,19 @@ function Floresta({
         <b style={{ color: "var(--text)" }}>{c.materials.minerio}</b> minério
       </div>
 
+      {hunting && (
+        <CacaModal
+          state={state}
+          live={live}
+          serverNow={serverNow}
+          busy={busy}
+          close={() => setHunting(false)}
+          attack={async (id) => {
+            if (await attack(id)) setHunting(false);
+          }}
+        />
+      )}
+
       {result && (
         <div className="modal-bg" onClick={() => setResult(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -851,6 +927,11 @@ function Floresta({
               {result.gold > 0 && <span className="tag" style={{ background: "#3a2c14", color: "var(--honra)" }}>+{result.gold} ouro</span>}
               {result.damage > 0 && <span className="tag" style={{ background: "var(--hp-track)", color: "#ff8f86" }}>−{result.damage} vida</span>}
               {result.material && <span className="tag" style={{ background: "#173431", color: "var(--forest)" }}>+{result.qty} {result.material}</span>}
+              {result.stolen && (
+                <span className="tag" style={{ background: "#3a1416", color: "#ff8f86" }}>
+                  <Swords size={11} /> {result.stolen.by} levou {Math.round(result.stolen.cut * 100)}%
+                </span>
+              )}
             </div>
             {newItems.map((it) => (
               <div key={it.id} className="card row" style={{ borderColor: RARITY[it.rarity].color }}>
@@ -893,7 +974,7 @@ function Perfil({
         <div className="hero-avatar"><Icon name={k.icon} size={26} /></div>
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 20, fontWeight: 700 }}>{c.name}</div>
-          <div className="small" style={{ color: "var(--honra)" }}>{k.name} · Nível {c.level}</div>
+          <div className="small" style={{ color: "var(--honra)" }}>{k.name} · Nível {c.level}{c.lineage ? ` · ${title(c.level, c.lineage)}` : ""}</div>
         </div>
         <div style={{ textAlign: "right" }}>
           <div className="caps">Poder</div>
@@ -924,6 +1005,7 @@ function Perfil({
         </div>
         <div className="small" style={{ color: "var(--muted)" }}>Você ganha 5 pontos a cada nível. Itens com afixos de {k.name} recebem bônus extras.</div>
       </div>
+      <PvpHistory state={state} />
     </div>
   );
 }
