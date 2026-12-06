@@ -148,3 +148,17 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .auto-card.running { border-color: var(--vale); box-shadow: 0 0 0 1px var(--vale) inset; }
 .spin { animation: spin 2.4s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Diário do herói: sino */
+.diario-head { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 6px; background: none; border: none; padding: 0; color: inherit; text-align: left; }
+.bell { position: relative; display: grid; place-items: center; width: 22px; height: 22px; transform-origin: 50% 10%; }
+.bell.ring { animation: ring 1.2s ease; }
+.bell .badge { position: absolute; top: -6px; right: -9px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: #e5484d; color: #fff; font-size: 10px; font-weight: 800; display: grid; place-items: center; line-height: 1; }
+@keyframes ring {
+  0% { transform: rotate(0); } 10% { transform: rotate(24deg); } 20% { transform: rotate(-22deg); }
+  30% { transform: rotate(18deg); } 40% { transform: rotate(-14deg); } 50% { transform: rotate(10deg); }
+  60% { transform: rotate(-6deg); } 70% { transform: rotate(3deg); } 80%, 100% { transform: rotate(0); }
+}
+.log li.log-new { color: var(--text); }
+.log li.log-new::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 99px; background: var(--xp); margin-right: 8px; vertical-align: middle; }
+.log li.log-update { color: var(--vale); cursor: pointer; display: flex; align-items: center; gap: 6px; }

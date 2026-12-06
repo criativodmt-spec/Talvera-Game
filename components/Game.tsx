@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   Backpack,
   Beer,
-  Bell,
   Clock,
   Coins,
   EyeOff,
@@ -46,6 +45,7 @@ import {
 } from "@/lib/game";
 import { Icon } from "./Icon";
 import Mochila from "./Mochila";
+import { Diario } from "./Diario";
 import { SoundButton } from "./Sound";
 import { Bar, TopBar, type Live } from "./TopBar";
 
@@ -551,12 +551,7 @@ function Vale({ state, live, go }: { state: GameState; live: Live; go: (t: Tab) 
         ))}
       </div>
 
-      <div className="card">
-        <div className="row" style={{ gap: 8, marginBottom: 6 }}><Bell size={16} color="var(--text-2)" /><span className="caps">Diário do herói</span></div>
-        <ul className="log">
-          {state.log.slice(0, 5).map((l, i) => <li key={i}>{l.text}</li>)}
-        </ul>
-      </div>
+      <Diario log={state.log} />
 
       <div className="row">
         <div style={{ width: 34, height: 34, transform: "rotate(45deg)", background: "var(--xp)", borderRadius: 6, display: "grid", placeItems: "center", flexShrink: 0 }}>

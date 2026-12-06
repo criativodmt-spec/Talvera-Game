@@ -10,7 +10,7 @@ import type { ActionId, ClassId } from "./game";
 export type Theme = "vale" | "floresta";
 export type Sfx =
   | "click" | "start" | "coin" | "item" | "levelup" | "defeat" | "hurt"
-  | "chop" | "rustle" | "auto_on" | "auto_off";
+  | "chop" | "rustle" | "auto_on" | "auto_off" | "notify";
 
 export interface AudioSettings {
   musicOn: boolean;
@@ -565,6 +565,10 @@ class AudioEngine {
       case "auto_on":
         this.tone(bus, "triangle", mtof(74), t, 0.1, 0.15, 0.003);
         this.tone(bus, "triangle", mtof(81), t + 0.09, 0.18, 0.15, 0.003);
+        break;
+      case "notify": // sininho
+        this.metal(bus, t, 1320, 0.12, 0.9);
+        this.metal(bus, t + 0.14, 1760, 0.1, 1.1);
         break;
       case "auto_off":
         this.tone(bus, "triangle", mtof(81), t, 0.1, 0.15, 0.003);

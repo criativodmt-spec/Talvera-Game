@@ -1,0 +1,37 @@
+// Notas de update do Talvera. A mais nova fica sempre em primeiro.
+// Cada atualização publicada ganha uma entrada aqui (1.0.1, 1.0.2, 1.0.3…)
+// e aparece no Diário do herói com o sino balançando.
+
+export interface UpdateNote {
+  version: string;
+  date: string; // AAAA-MM-DD
+  title: string;
+  items: string[];
+}
+
+export const UPDATES: UpdateNote[] = [
+  {
+    version: "1.0.1",
+    date: "2026-12-05",
+    title: "Sino de notificações",
+    items: [
+      "O sino do Diário do herói balança quando chega notificação nova.",
+      "Um número no sino mostra quantas novidades você ainda não viu. Toque nele para abrir o Diário completo.",
+      "As notas de update agora chegam pelo Diário a cada versão nova do jogo.",
+    ],
+  },
+  {
+    version: "1.0.0",
+    date: "2026-12-05",
+    title: "Música, sons de combate e farm automático",
+    items: [
+      "Trilha sonora própria: música animada no Vale e mais rápida e dramática na Floresta.",
+      "Botão de música no topo das telas e painel de volume no Vale.",
+      "Sons de golpe por classe: espada do Cavaleiro, magia do Mago, arco do Arqueiro e adaga do Assassino.",
+      "Farm automático na Floresta: o herói repete a ação, coleta e guarda o loot na mochila sozinho.",
+      "Rendimento: exposto 100%, oculto 50%, automático 25%.",
+    ],
+  },
+];
+
+export const CURRENT_VERSION = UPDATES[0].version;
